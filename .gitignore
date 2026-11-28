@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+# Scan output can reveal details of systems you tested - keep it out of git.
+reports/
+scan_audit.log
+allowlist.txt
+# Packaging / build artefacts (created by `pip install -e .`)
+*.egg-info/
+build/
+dist/

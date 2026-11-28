@@ -1,0 +1,14 @@
+# Allowlist of targets you are AUTHORISED to scan.
+# Copy this file to "allowlist.txt" (the default the tool looks for) or pass
+# it with --allowlist PATH. One entry per line; '#' starts a comment.
+#
+# Only list systems you own or have explicit written permission to test.
+
+127.0.0.1               # this machine (IPv4 loopback)
+::1                     # this machine (IPv6 loopback)
+localhost
+
+# Examples - uncomment and edit for your own lab:
+# 192.168.56.101        # a single lab VM
+# 192.168.56.0/24       # a whole host-only lab network (CIDR)
+# metasploitable.lab    # a hostname
