@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hand-written sample in nmap's XML format, used by the unit tests so they
+     can exercise parsing and correlation without scanning anything. -->
+<nmaprun scanner="nmap" args="nmap -sV -Pn -oX - --script vulners 192.0.2.10" version="7.94">
+  <host>
+    <status state="up" reason="user-set"/>
+    <address addr="192.0.2.10" addrtype="ipv4"/>
+    <address addr="00:11:22:33:44:55" addrtype="mac"/>
+    <hostnames><hostname name="lab-vm.example" type="PTR"/></hostnames>
+    <ports>
+      <port protocol="tcp" portid="22">
+        <state state="open" reason="syn-ack"/>
+        <service name="ssh" product="OpenSSH" version="7.2p2" extrainfo="Ubuntu 4ubuntu2.8">
+          <cpe>cpe:/a:openbsd:openssh:7.2p2</cpe>
+        </service>
+        <script id="vulners" output="...">
+          <table key="cpe:/a:openbsd:openssh:7.2p2">
+            <table><elem key="id">CVE-2016-10009</elem><elem key="cvss">7.5</elem><elem key="type">cve</elem><elem key="is_exploit">false</elem></table>
+            <table><elem key="is_exploit">true</elem><elem key="type">exploitdb</elem><elem key="id">EDB-ID:40888</elem><elem key="cvss">7.5</elem></table>
+            <table><elem key="id">CVE-2016-10012</elem><elem key="cvss">2.1</elem><elem key="type">cve</elem><elem key="is_exploit">false</elem></table>
+          </table>
+        </script>
+      </port>
+      <port protocol="tcp" portid="80">
+        <state state="open" reason="syn-ack"/>
+        <service name="http" product="Apache httpd" version="2.4.49" extrainfo="&lt;script&gt;alert(1)&lt;/script&gt;">
+          <cpe>cpe:/a:apache:http_server:2.4.49</cpe>
+        </service>
+        <script id="vulners" output="...">
+          <table key="cpe:/a:apache:http_server:2.4.49">
+            <table><elem key="id">CVE-2021-41773</elem><elem key="cvss">9.8</elem><elem key="type">cve</elem><elem key="is_exploit">true</elem></table>
+          </table>
+        </script>
+        <script id="http-vuln-cve2011-3192" output="VULNERABLE: ...">
+          <table key="CVE-2011-3192">
+            <elem key="title">Apache byterange filter DoS</elem>
+            <elem key="state">VULNERABLE</elem>
+            <table key="ids"><elem>CVE:CVE-2011-3192</elem><elem>BID:49303</elem></table>
+          </table>
+        </script>
+        <script id="http-vuln-cve2017-5638" output="...">
+          <table key="CVE-2017-5638">
+            <elem key="title">Apache Struts RCE</elem>
+            <elem key="state">NOT VULNERABLE</elem>
+            <table key="ids"><elem>CVE:CVE-2017-5638</elem></table>
+          </table>
+        </script>
+      </port>
+      <port protocol="tcp" portid="443">
+        <state state="filtered" reason="no-response"/>
+        <service name="https"/>
+      </port>
+      <port protocol="tcp" portid="8080">
+        <state state="open" reason="syn-ack"/>
+        <service name="http-proxy"/>
+      </port>
+    </ports>
+  </host>
+  <runstats><finished time="0" elapsed="12.3"/><hosts up="1" down="0" total="1"/></runstats>
+</nmaprun>
