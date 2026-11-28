@@ -205,7 +205,7 @@ def render_terminal(report: ScanReport, console: Console, max_cves: int = 10) ->
         seconds = (report.finished_at - report.started_at).total_seconds()
         facts.add_row("Duration", f"{seconds:.0f}s")
     facts.add_row("CVE sources", ", ".join(report.sources_used) or "none")
-    facts.add_row("Authorised via", report.authorization_method)
+    facts.add_row("Authorisation", report.authorization_method)
     console.print()
     console.print(Panel(facts, title="[bold]Vulnerability Assessment Report[/bold]", border_style="cyan", expand=False))
 

@@ -1,24 +1,20 @@
-"""Authorisation guard: nothing gets scanned until this module says yes.
+"""Target validation, scope checks and the audit log.
 
-WHY this exists:
-    Port-scanning and vulnerability-probing systems you do not own or have
-    written permission to test is illegal in many jurisdictions (e.g. the
-    Computer Fraud and Abuse Act in the US, the Computer Misuse Act in the
-    UK) and against almost every network's acceptable-use policy. A tool that
-    makes scanning easy should also make *accidental* unauthorised scanning
-    hard. So the CLI calls `validate_target()` and `authorize()` first and
-    refuses to continue if either fails.
+Authorisation is ASSUMED: the tool is meant to be run by someone who owns the
+target or has permission to test it, so `can <target>` scans straight away
+with no confirmation step. The legal notice is still printed on every run as
+a reminder of that responsibility.
 
-The target is either ONE host or ONE network in CIDR notation; for a network
-the confirmation covers the whole range.
+What this module still guards against is *accidental* scope:
+    * validate_target() / parse_target() accept exactly one host or one CIDR
+      network, reject anything nmap would read as an option, and refuse
+      networks over a size limit (so a mistyped "/8" can't start a
+      16-million-address scan).
+    * authorize() can optionally lock scans to an allowlist file
+      (--allowlist FILE): when given, targets outside it are refused.
 
-Three ways to establish authorisation (any one is sufficient):
-    1. The target matches an entry in an allowlist file you maintain.
-    2. You pass --i-have-authorization on the command line.
-    3. You type the target back at an interactive prompt.
-
-Every decision is appended to an audit log (see AUDIT_LOG) so there is a record of who
-asserted authorisation for what, and when.
+Every scan is appended to an audit log (see AUDIT_LOG) so there is a record
+of what was scanned, by whom, and when.
 """
 
 from __future__ import annotations
@@ -28,7 +24,6 @@ import ipaddress
 import os
 import re
 import socket
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Union
@@ -49,20 +44,16 @@ their rules). nmap also provides scanme.nmap.org for light test scans."""
 # One-line version of the notice for the default (compact) output. The full
 # text above is shown with --verbose.
 SHORT_NOTICE = (
-    "Authorised use only - scan only systems you own or have explicit written "
-    "permission to test. Detection and reporting only."
+    "Scanning on the assumption you own the target or have permission to test it. "
+    "Detection and reporting only."
 )
 
 # The tool is installed as a global command, so it can be started from any
 # directory. Files it needs between runs therefore live in fixed per-user
 # locations (following the XDG convention used by most Linux tools) instead
 # of "wherever you happened to be standing".
-_CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "can"
 _STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "can"
 
-# Allowlists checked when --allowlist isn't given: one in the current
-# directory (handy for a per-project scope) and one per user.
-DEFAULT_ALLOWLISTS = (Path("allowlist.txt"), _CONFIG_HOME / "allowlist.txt")
 AUDIT_LOG = str(_STATE_HOME / "scan_audit.log")
 
 # One DNS label: letters/digits/hyphens, not starting or ending with a hyphen.
@@ -260,76 +251,31 @@ def _audit(target: str, method: str, granted: bool) -> None:
         pass
 
 
-def authorize(
-    target: str,
-    *,
-    flag_given: bool,
-    allowlist_path: Optional[str] = None,
-    console=None,
-) -> str:
-    """Decide whether scanning `target` may proceed.
+def authorize(target: str, *, allowlist_path: Optional[str] = None) -> str:
+    """Decide whether scanning `target` may proceed, and log the decision.
 
     `target` is a single host or a CIDR network (as normalised by
     parse_target). For a network the decision covers the whole range in one
-    go - the caller does not re-authorise each live host individually.
+    go - the caller does not re-check each live host individually.
 
-    Returns the method by which authorisation was established ("allowlist",
-    "flag" or "interactive") or raises AuthorizationError. The checks run
-    from most to least deliberate: a maintained allowlist is the strongest
-    statement of scope, a flag is an explicit per-run assertion, and the
-    interactive prompt is the fallback for a human at a terminal.
+    By default authorisation is assumed and this returns "assumed". If an
+    allowlist file is given it acts as a scope lock: the target must be
+    covered by it, otherwise AuthorizationError is raised. That is useful
+    when you want a hard guarantee a script or a typo can't wander outside
+    an agreed set of machines.
     """
-    # --- 1. Allowlist -------------------------------------------------------
-    # If the user named a file explicitly it must exist; the default files
-    # are optional so first-time users aren't forced to create one.
     if allowlist_path:
-        if not Path(allowlist_path).is_file():
+        path = Path(allowlist_path)
+        if not path.is_file():
             raise AuthorizationError(f"Allowlist file not found: {allowlist_path}")
-        candidates = [Path(allowlist_path)]
-    else:
-        candidates = [path for path in DEFAULT_ALLOWLISTS if path.is_file()]
-    for path in candidates:
-        if target_in_allowlist(target, path):
-            _audit(target, "allowlist", True)
-            return "allowlist"
+        if not target_in_allowlist(target, path):
+            _audit(target, "allowlist", False)
+            raise AuthorizationError(
+                f"'{target}' is not covered by the allowlist {allowlist_path}. Refusing to scan.\n"
+                "Add it to the file, or run without --allowlist."
+            )
+        _audit(target, "allowlist", True)
+        return "allowlist"
 
-    # --- 2. Explicit flag ---------------------------------------------------
-    if flag_given:
-        _audit(target, "flag", True)
-        return "flag"
-
-    # --- 3. Interactive confirmation ---------------------------------------
-    # Only possible when a human is attached. In a script/cron job stdin is
-    # not a TTY and we must refuse rather than hang or assume "yes".
-    if sys.stdin.isatty():
-        if "/" in target:
-            # Spell out the size so "a /24" is felt as "256 machines".
-            size = ipaddress.ip_network(target, strict=False).num_addresses
-            subject, it = f"Network '{target}' ({size:,} addresses)", "EVERY host in it"
-        else:
-            subject, it = f"Target '{target}'", "it"
-        prompt = (
-            f"\n{subject} is not in an allowlist.\n"
-            f"If you own {it} or have explicit written permission to test {it},\n"
-            "type the target again to confirm (anything else aborts): "
-        )
-        if console is not None:
-            console.print(prompt, end="", markup=False, highlight=False)
-            answer = input()
-        else:
-            answer = input(prompt)
-        # Retyping the target (rather than pressing "y") forces the user to
-        # actually look at what they are about to scan - a cheap guard
-        # against typos and muscle-memory confirmations.
-        if answer.strip().lower() == target.lower():
-            _audit(target, "interactive", True)
-            return "interactive"
-
-    _audit(target, "none", False)
-    raise AuthorizationError(
-        f"Authorisation for '{target}' was not confirmed. Refusing to scan.\n"
-        f"Either add the target to an allowlist file (./allowlist.txt, "
-        f"{_CONFIG_HOME / 'allowlist.txt'}, or --allowlist PATH), or pass "
-        "--i-have-authorization if you own the "
-        "system or have explicit written permission to test it."
-    )
+    _audit(target, "assumed", True)
+    return "assumed"

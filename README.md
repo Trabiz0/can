@@ -8,7 +8,7 @@ readable report (a short terminal summary + a full standalone HTML file).
 Once installed it is a normal command you can run from any directory:
 
 ```bash
-can 192.168.56.101 --i-have-authorization
+can 192.168.56.101
 ```
 
 > **Detection and reporting only.** This tool does not exploit anything, deliver
@@ -18,7 +18,7 @@ can 192.168.56.101 --i-have-authorization
 ## What it does
 
 ```
-target ──► authorisation guard ──► nmap -sV -Pn ──► CVE correlation ──► report
+target ──► scope checks ──► nmap -sV -Pn ──► CVE correlation ──► report
                                                      ├─ nmap `vulners` script (default)
                                                      ├─ nmap `vuln` scripts   (--vuln-scripts)
                                                      ├─ NVD REST API          (--nvd)
@@ -28,7 +28,7 @@ target ──► authorisation guard ──► nmap -sV -Pn ──► CVE correl
 For a network target (`192.168.1.0/24`) a discovery sweep (`nmap -sn`) runs
 first, and the scan → correlate steps then run on each live host in turn.
 
-1. **Authorisation guard** – refuses to scan unless the target (host or whole range) is confirmed authorised.
+1. **Scope checks** – the target must be one host or one sensibly sized network (and inside your allowlist, if you use one).
 2. **Scan** – runs the real `nmap` binary (`-sV -Pn`, XML output) and parses the XML.
 3. **Correlate** – maps each service+version to CVEs with CVSS severity.
 4. **Label (optional)** – marks CVEs that have a known Metasploit module ("known tooling exists"). Search only.
@@ -89,39 +89,33 @@ python -m can --version                       # same as `can`
 | `requests` | NVD API, optional msfrpc transport | yes |
 | `msgpack` | Metasploit RPC encoding | only for `--msf-check` |
 
-## The authorisation requirement
+## Authorisation and scope
 
-Scanning systems without permission is illegal in many places. Before any
-packet is sent, the tool prints a legal notice and requires **one** of:
+`can` assumes you own the target or have permission to test it, so
+`can <target>` scans straight away with no confirmation step. A one-line
+reminder is printed on every run; the full notice appears with `--verbose`.
+Scanning systems without permission is illegal in many places, and that
+responsibility is yours.
 
-| Method | How |
-|---|---|
-| **Allowlist file** | List the IPs, CIDR networks or hostnames you're authorised to test (see `allowlist.example.txt`). The tool checks `./allowlist.txt` in the current directory, then `~/.config/can/allowlist.txt`, or the file given with `--allowlist FILE`. |
-| **Explicit flag** | Pass `--i-have-authorization`. |
-| **Interactive confirmation** | With neither of the above, and only when run from a terminal, you're asked to retype the target. |
+What the tool still checks, before any packet is sent:
 
-Otherwise the tool refuses and exits with status `2`. Every decision (granted
-or refused) is appended to `~/.local/state/can/scan_audit.log` with a
-timestamp, user, target and method.
+- **One target.** Exactly one IP address or hostname, or one network in CIDR
+  notation. Dash ranges (`10.0.0.1-50`), wildcards and multiple targets are
+  rejected so a scan can never silently grow beyond what you meant.
+- **Sensible network size.** Networks larger than 1024 addresses (a /22) are
+  refused unless you raise the limit with `--max-range-size`, so a mistyped
+  prefix like `/8` can't start a 16-million-address scan.
+- **Optional allowlist.** `--allowlist FILE` locks scans to the IPs, CIDR
+  networks and hostnames in that file (see `allowlist.example.txt`); anything
+  outside it is refused with exit status `2`. For a network, the entire range
+  must sit inside one listed network: listing `192.168.56.0/24` covers it and
+  any subnet of it, but a few single IPs do **not** cover the subnet around them.
 
-The target must be exactly **one** IP address or hostname, or **one** network
-in CIDR notation. Dash ranges (`10.0.0.1-50`), wildcards and multiple targets
-are rejected so a scan can never silently grow beyond what you authorised.
+Every scan (and every allowlist refusal) is appended to
+`~/.local/state/can/scan_audit.log` with a timestamp, user, target and method.
 
-**Authorising a network.** One decision covers the whole range - you are never
-asked per host:
-
-- *Allowlist:* the entire range must sit inside one allowlisted network.
-  Listing `192.168.56.0/24` authorises `192.168.56.0/24` and any subnet of it;
-  listing a few single IPs does **not** authorise the subnet around them.
-- *Flag:* `--i-have-authorization` asserts permission for **every host in the range**.
-- *Interactive:* you retype the range, and the prompt states how many addresses it contains.
-
-Networks larger than 1024 addresses (a /22) are refused unless you raise the
-limit with `--max-range-size`, so a mistyped prefix like `/8` can't start a
-16-million-address scan. Be especially careful with shared networks (dorms,
-campus, office Wi-Fi): owning your laptop does not make you authorised to scan
-the subnet it is on.
+Be especially careful with shared networks (dorms, campus, office Wi-Fi):
+owning your laptop does not give you permission to scan the subnet it is on.
 
 Safe things to practise on: your own machine (`127.0.0.1`), your own VMs,
 intentionally vulnerable lab images such as Metasploitable, or
@@ -131,25 +125,23 @@ intentionally vulnerable lab images such as Metasploitable, or
 
 ```bash
 # Basic scan (top 1000 ports, CVEs from nmap's vulners script)
-can 192.168.56.101 --i-have-authorization
+can 192.168.56.101
 
-# Using a per-user allowlist instead of the flag
-mkdir -p ~/.config/can
-cp allowlist.example.txt ~/.config/can/allowlist.txt
-can 127.0.0.1
+# Refuse anything outside a fixed list of machines
+can 192.168.56.101 --allowlist ~/lab-allowlist.txt
 
 # The long, detailed terminal breakdown
-can 192.168.56.101 --i-have-authorization --verbose
+can 192.168.56.101 --verbose
 
 # A whole network: discovery sweep, then each live host in turn
-can 192.168.56.0/24 --i-have-authorization
+can 192.168.56.0/24
 
 # Add NVD lookups (descriptions + official CVSS scores)
 export NVD_API_KEY=your-key          # optional but ~10x faster
-can 192.168.56.101 --i-have-authorization --nvd
+can 192.168.56.101 --nvd
 
 # Specific ports, custom report path
-can lab-vm.local --i-have-authorization -p 22,80,443 -o ~/scans/lab-vm.html
+can lab-vm.local -p 22,80,443 -o ~/scans/lab-vm.html
 ```
 
 ### Output
@@ -159,7 +151,7 @@ service and version, and only the CRITICAL/HIGH CVEs (worst first), plus a
 count of anything not shown:
 
 ```
-Authorised use only - scan only systems you own or have explicit written permission to test. ...
+Scanning on the assumption you own the target or have permission to test it. ...
 
 192.0.2.10 (lab-vm.example)  |  3 open ports  |  4 CVEs: 1 critical, 1 high
 
@@ -242,7 +234,7 @@ points. Use `--no-html` to skip it.
 | `--max-cves N` | max CVEs listed in the terminal: in total for the short summary, per service with `--verbose` (default 10; HTML shows all) |
 
 Exit codes: `0` success, `1` scan error (for a network: discovery failed, or
-hosts were found but none could be scanned), `2` refused (bad target / no authorisation).
+hosts were found but none could be scanned), `2` refused (bad target, or outside the `--allowlist`).
 
 Run the offline unit tests (no network, no scanning):
 
@@ -260,7 +252,7 @@ daemon whether any module references each CVE, purely to add a
 pipx inject can msgpack                # or install with '.[msf]'
 msfrpcd -P choose-a-password -a 127.0.0.1
 export MSF_RPC_PASSWORD=choose-a-password     # MSF_RPC_USER defaults to "msf"
-can 192.168.56.101 --i-have-authorization --msf-check
+can 192.168.56.101 --msf-check
 ```
 
 It only ever calls `auth.login`, `module.search` and `auth.logout`; the client
@@ -273,7 +265,7 @@ the report is unaffected.
 ```
 can/
 ├── cli.py              Entry point. Parses arguments and runs the stages in order.
-├── authorization.py    Legal notice, target validation, allowlist/flag/prompt, audit log.
+├── authorization.py    Legal notice, target and scope checks, optional allowlist, audit log.
 ├── scanner.py          Runs nmap (discovery sweep, and the per-host scan); parses XML into the data model.
 ├── cve_correlation.py  Interprets NSE script output; NVD API client; merges findings per CVE.
 ├── msf_lookup.py       OPTIONAL search-only Metasploit RPC client (lazily imported).
@@ -314,7 +306,7 @@ another NSE script goes in `correlate_from_scripts()`.
 
 Why it works the way it does:
 
-- **A global command keeps its files in per-user locations.** Since `can` runs from any directory, the audit log lives in `~/.local/state/can/` and a per-user allowlist in `~/.config/can/` (both honour `XDG_STATE_HOME` / `XDG_CONFIG_HOME`). Reports are the exception: like nmap's output files, they go in the current directory.
+- **A global command keeps its files in per-user locations.** Since `can` runs from any directory, the audit log lives in `~/.local/state/can/` (honouring `XDG_STATE_HOME`). Reports are the exception: like nmap's output files, they go in the current directory.
 - **Short by default.** The compact summary shows a one-line version of the legal notice; the full notice appears with `--verbose`. The summary always states how many CVEs it left out, so short is never mistaken for complete.
 - **`subprocess` + XML parsing** rather than the `python-nmap` wrapper: fewer dependencies, and you can see exactly how nmap is invoked and parsed. The command is passed as an argument list (no shell), and the target/port strings are strictly validated, so they can't inject nmap options.
 - **`vulners` on, `vuln` scripts off by default.** `vulners` is a pure lookup. The `vuln` category sends extra probes to the target and is slower, so it's opt-in, and even then scripts tagged `exploit` or `dos` are excluded to keep the tool detection-only.
@@ -323,7 +315,7 @@ Why it works the way it does:
 - **CVSS preference** from NVD: v3.1 → v3.0 → v4.0 → v2. Scores from `vulners` come without a version and are banded with the standard thresholds (9.0+ critical, 7.0+ high, 4.0+ medium, below that low).
 - **Ordering.** Services are sorted by their highest CVSS score, then port; CVEs within a service by score, highest first, unscored last.
 - **Only CVE identifiers are kept** from `vulners`; its other bulletin types (including exploit-archive entries) are discarded.
-- **CIDR is the only multi-host syntax.** It is unambiguous and can be checked mathematically against the allowlist ("is this range entirely inside an authorised network?"). A `/32` is treated as a plain single target.
+- **CIDR is the only multi-host syntax.** It is unambiguous and can be checked mathematically against the allowlist ("is this range entirely inside an allowlisted network?"). A `/32` is treated as a plain single target.
 - **Network scans are sequential by design** - simpler to follow, and it keeps traffic on the network (and requests to vulners/NVD) at single-host levels. The cost is time: a /24 with many live hosts can take a long while.
 - **TCP only, no root needed.** Unprivileged nmap uses a TCP connect scan. UDP and OS detection are out of scope.
 - **Reports are self-contained.** The HTML has inline CSS, loads nothing from the network, supports light/dark mode and printing, and escapes all scanned text (banners are attacker-controlled).

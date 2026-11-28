@@ -34,8 +34,6 @@ import os
 import can.authorization
 
 can.authorization.AUDIT_LOG = os.devnull
-# ...and don't let an allowlist on the developer's machine change the results.
-can.authorization.DEFAULT_ALLOWLISTS = ()
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample_scan.xml"
 
@@ -69,28 +67,21 @@ class Authorization(unittest.TestCase):
             self.assertTrue(target_in_allowlist("lab-vm.example", path))
             self.assertFalse(target_in_allowlist("10.1.2.4", path))
 
-    def test_refuses_without_flag_allowlist_or_tty(self):
-        # Under unittest stdin is not a TTY, so there's no interactive path.
-        with tempfile.TemporaryDirectory() as tmp:
-            empty = Path(tmp) / "allow.txt"
-            empty.write_text("")
-            with self.assertRaises(AuthorizationError):
-                authorize("192.0.2.10", flag_given=False, allowlist_path=str(empty))
+    def test_authorisation_is_assumed_by_default(self):
+        self.assertEqual(authorize("192.0.2.10"), "assumed")
+        self.assertEqual(authorize("192.0.2.0/24"), "assumed")  # whole range in one go
 
-    def test_default_allowlists_are_consulted(self):
+    def test_allowlist_locks_scope_when_given(self):
         with tempfile.TemporaryDirectory() as tmp:
-            user_file = Path(tmp) / "allowlist.txt"
-            user_file.write_text("192.0.2.10\n")
-            original = can.authorization.DEFAULT_ALLOWLISTS
-            can.authorization.DEFAULT_ALLOWLISTS = (Path(tmp) / "missing.txt", user_file)
-            try:
-                self.assertEqual(authorize("192.0.2.10", flag_given=False), "allowlist")
-            finally:
-                can.authorization.DEFAULT_ALLOWLISTS = original
+            path = Path(tmp) / "allow.txt"
+            path.write_text("192.0.2.10\n")
+            self.assertEqual(authorize("192.0.2.10", allowlist_path=str(path)), "allowlist")
+            with self.assertRaises(AuthorizationError):
+                authorize("192.0.2.11", allowlist_path=str(path))
 
     def test_missing_explicit_allowlist_is_an_error(self):
         with self.assertRaises(AuthorizationError):
-            authorize("192.0.2.10", flag_given=True, allowlist_path="/nonexistent/allow.txt")
+            authorize("192.0.2.10", allowlist_path="/nonexistent/allow.txt")
 
 
 class Scanner(unittest.TestCase):
@@ -260,12 +251,9 @@ class NetworkTargets(unittest.TestCase):
             self.assertFalse(target_in_allowlist("192.168.0.0/16", path))  # superset
             self.assertFalse(target_in_allowlist("10.1.2.0/30", path))  # one listed IP != its subnet
             self.assertFalse(target_in_allowlist("fd00::/120", path))  # other IP version
-            self.assertEqual(authorize("192.168.56.0/26", flag_given=False, allowlist_path=str(path)), "allowlist")
-            with self.assertRaises(AuthorizationError):  # no flag, no tty, not covered
-                authorize("192.168.0.0/22", flag_given=False, allowlist_path=str(path))
-
-    def test_flag_covers_whole_range(self):
-        self.assertEqual(authorize("192.0.2.0/24", flag_given=True), "flag")
+            self.assertEqual(authorize("192.168.56.0/26", allowlist_path=str(path)), "allowlist")
+            with self.assertRaises(AuthorizationError):  # not covered by the allowlist
+                authorize("192.168.0.0/22", allowlist_path=str(path))
 
 
 class Discovery(unittest.TestCase):
@@ -352,7 +340,7 @@ class NetworkRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "net.html"
             code, text, scanned, discover = self.run_cli(
-                ["192.0.2.0/28", "--i-have-authorization", "--host-delay", "0", "-o", str(out)],
+                ["192.0.2.0/28", "--host-delay", "0", "-o", str(out)],
                 live_hosts=["192.0.2.9", "192.0.2.10", "192.0.2.11"], fail={"192.0.2.10"})
             html = out.read_text(encoding="utf-8")
         self.assertEqual(code, 0)
@@ -367,19 +355,28 @@ class NetworkRun(unittest.TestCase):
         self.assertIn("3 hosts up of 16 addresses  |  6 open ports  |  8 CVEs: 2 critical, 2 high", text)
         self.assertEqual(html.count('<section class="host"'), 2)
 
-    def test_range_without_authorisation_never_touches_the_network(self):
-        code, text, scanned, discover = self.run_cli(["192.0.2.0/28"], live_hosts=["192.0.2.9"])
+    def test_range_outside_allowlist_never_touches_the_network(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "allow.txt"
+            path.write_text("198.51.100.0/24\n")
+            code, text, scanned, discover = self.run_cli(
+                ["192.0.2.0/28", "--allowlist", str(path)], live_hosts=["192.0.2.9"])
         self.assertEqual(code, 2)
         discover.assert_not_called()
         self.assertEqual(scanned, [])
 
+    def test_plain_target_needs_no_flag_and_old_flag_still_works(self):
+        for argv in (["192.0.2.10", "--no-html"], ["192.0.2.10", "--i-have-authorization", "--no-html"]):
+            code, text, scanned, _ = self.run_cli(argv, live_hosts=[])
+            self.assertEqual((code, scanned[0][0]), (0, "192.0.2.10"))
+
     def test_no_live_hosts(self):
-        code, text, scanned, _ = self.run_cli(["192.0.2.0/28", "--i-have-authorization", "--no-html"], live_hosts=[])
+        code, text, scanned, _ = self.run_cli(["192.0.2.0/28", "--no-html"], live_hosts=[])
         self.assertEqual((code, scanned), (0, []))
         self.assertIn("0 hosts up of 16 addresses", text)
 
     def test_single_target_does_not_sweep_and_keeps_default_timing(self):
-        code, text, scanned, discover = self.run_cli(["192.0.2.10", "--i-have-authorization", "--no-html"], live_hosts=[])
+        code, text, scanned, discover = self.run_cli(["192.0.2.10", "--no-html"], live_hosts=[])
         self.assertEqual(code, 0)
         discover.assert_not_called()
         self.assertEqual(scanned, [("192.0.2.10", 4)])

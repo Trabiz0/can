@@ -56,24 +56,22 @@ def build_parser() -> argparse.ArgumentParser:
             "host or network. Detects services, correlates known CVEs, and reports. "
             "It does not exploit anything."
         ),
-        epilog="Example: can 192.168.56.101 --i-have-authorization --nvd",
+        epilog="Example: can 192.168.56.101 --nvd",
     )
     parser.add_argument("target", help="a single IP address or hostname, or a network in CIDR notation (192.168.1.0/24)")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
 
-    auth = parser.add_argument_group("authorisation (one of these is required)")
-    auth.add_argument(
-        "--i-have-authorization",
-        action="store_true",
-        help="assert that you own the target (every host in it, for a network) or have "
-             "explicit written permission to test it",
-    )
-    auth.add_argument(
+    scope = parser.add_argument_group("scope")
+    scope.add_argument(
         "--allowlist",
         metavar="FILE",
-        help="file of authorised IPs / CIDR networks / hostnames "
-             "(default: ./allowlist.txt, then ~/.config/can/allowlist.txt)",
+        help="only scan targets covered by this file of IPs / CIDR networks / hostnames; "
+             "anything else is refused (default: no restriction)",
     )
+    # Older versions required this flag before scanning. Authorisation is now
+    # assumed, but the flag is still accepted (and hidden from --help) so
+    # existing commands and scripts keep working.
+    scope.add_argument("--i-have-authorization", action="store_true", help=argparse.SUPPRESS)
 
     scan = parser.add_argument_group("scan options")
     scan.add_argument("-p", "--ports", help="ports to scan, e.g. 22,80,443 or 1-1024 (default: nmap's top 1000)")
@@ -255,25 +253,17 @@ def main(argv: list[str] | None = None) -> int:
         console.print(SHORT_NOTICE, style="yellow", markup=False, highlight=False)
 
     # ------------------------------------------------------------------
-    # 1. Authorisation guard. Nothing touches the network before this.
-    #    For a network, this ONE decision covers the whole range.
+    # 1. Target and scope checks. Authorisation is assumed, but the target
+    #    must still be one host or one sensibly sized network, and inside
+    #    the allowlist if one was given. Nothing touches the network before
+    #    this. For a network, this ONE decision covers the whole range.
     # ------------------------------------------------------------------
     try:
         target, network = parse_target(args.target, max_addresses=args.max_range_size)
-        method = authorize(
-            target,
-            flag_given=args.i_have_authorization,
-            allowlist_path=args.allowlist,
-            console=console,
-        )
+        method = authorize(target, allowlist_path=args.allowlist)
     except AuthorizationError as exc:
         _print_error(console, "Refused:", str(exc))
         return EXIT_REFUSED
-    except (KeyboardInterrupt, EOFError):
-        console.print("\nAborted.")
-        return EXIT_REFUSED
-    if args.verbose:
-        console.print(f"\n[green]Authorisation confirmed[/green] for [bold]{target}[/bold] (via {method}).")
 
     if network is None:
         return _run_single(args, console, target, method)

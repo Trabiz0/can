@@ -180,7 +180,7 @@ class ScanReport:
     nmap_version: str = ""
     # Which correlation sources were actually used, for transparency.
     sources_used: list[str] = field(default_factory=list)
-    # How authorisation was established ("allowlist", "flag", "interactive").
+    # "assumed" (the default) or "allowlist" (scope-locked with --allowlist).
     authorization_method: str = ""
     # Non-fatal problems (NVD rate-limited, script missing, ...) so the reader
     # knows where the report may be incomplete. A report that silently omits

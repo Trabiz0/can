@@ -33,7 +33,7 @@
     <div><dt>Duration</dt><dd>{{ duration }} s</dd></div>
     {% endif %}
     <div><dt>CVE sources</dt><dd>{{ net.sources_used|join(', ') or 'none' }}</dd></div>
-    <div><dt>Authorised via</dt><dd>{{ net.authorization_method }} (whole range)</dd></div>
+    <div><dt>Authorisation</dt><dd>{{ net.authorization_method }} (whole range)</dd></div>
   </dl>
 
   {% if reports %}

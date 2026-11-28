@@ -44,7 +44,7 @@
     <div><dt>Duration</dt><dd>{{ duration }} s</dd></div>
     {% endif %}
     <div><dt>CVE sources</dt><dd>{{ report.sources_used|join(', ') or 'none' }}</dd></div>
-    <div><dt>Authorised via</dt><dd>{{ report.authorization_method }}</dd></div>
+    <div><dt>Authorisation</dt><dd>{{ report.authorization_method }}</dd></div>
   </dl>
 
   {% if services %}
