@@ -1,0 +1,8 @@
+# Core dependencies (required)
+rich>=13.0        # colourised terminal output
+jinja2>=3.1       # HTML report templating (with auto-escaping)
+requests>=2.31    # NVD REST API + optional msfrpc HTTP transport
+
+# Optional: only needed if you use --msf-check (Metasploit "known tooling" labels).
+# The tool works 100% without it.
+# msgpack>=1.0

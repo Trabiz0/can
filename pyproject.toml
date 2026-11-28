@@ -1,0 +1,41 @@
+# Packaging metadata. This is what lets `pipx install .` (or `pip install .`)
+# turn the project into an installed program with a `can` command.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "can"
+description = "Network reconnaissance and vulnerability assessment (detection and reporting only)."
+readme = "README.md"
+requires-python = ">=3.10"
+dynamic = ["version"]
+dependencies = [
+    "rich>=13.0",
+    "jinja2>=3.1",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+# Only needed for --msf-check:  pipx install '.[msf]'
+msf = ["msgpack>=1.0"]
+
+# A "console script" entry point: at install time the installer generates a
+# small executable called `can` that imports can.cli and calls
+# main(). That executable lands on your PATH, which is why the command then
+# works from any directory, just like nmap.
+[project.scripts]
+can = "can.cli:main"
+
+[tool.setuptools]
+packages = ["can"]
+
+# Read the version from can/__init__.py so it is defined in one place.
+[tool.setuptools.dynamic]
+version = { attr = "can.__version__" }
+
+# Ship the HTML template inside the installed package (non-Python files are
+# left out unless listed here).
+[tool.setuptools.package-data]
+can = ["templates/*.j2"]
