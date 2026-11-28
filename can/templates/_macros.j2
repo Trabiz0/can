@@ -1,0 +1,93 @@
+{#
+  Building blocks shared by the single-host report (report.html.j2) and the
+  network report (network_report.html.j2). A Jinja "macro" is a reusable
+  template function: defining the service block once means both reports
+  always show a host's findings identically.
+#}
+
+{% macro severity_tiles(counts, severity_order) %}
+  <div class="tiles">
+    {% for name in severity_order %}
+    <div class="tile {{ name|lower }}{{ ' zero' if counts[name] == 0 }}">
+      <div class="n">{{ counts[name] }}</div>
+      <div class="l">{{ name }}</div>
+    </div>
+    {% endfor %}
+  </div>
+{% endmacro %}
+
+{# All open ports of one host, each with its CVE table. #}
+{% macro findings(services) %}
+  {% if not services %}
+  <div class="card notice">
+    No open ports were found. The host may be down or unreachable, a firewall may be
+    filtering every probed port, or nothing is listening on the ports that were scanned.
+  </div>
+  {% endif %}
+
+  {% for service in services %}
+  {% set vulns = service.sorted_vulnerabilities() %}
+  {# Services with findings start expanded; clean ones start collapsed. #}
+  <details class="card service"{{ ' open' if vulns }}>
+    <summary>
+      <span class="port mono">{{ service.port }}/{{ service.protocol }}</span>
+      <span class="svc">
+        <strong>{{ service.display_version }}</strong>
+        <span class="name">&middot; {{ service.name or 'unknown service' }}</span>
+      </span>
+      {% if vulns %}
+        <span class="badge {{ vulns[0].severity|lower }}">{{ vulns[0].severity }}</span>
+        <span class="count">{{ vulns|length }} CVE{{ '' if vulns|length == 1 else 's' }}</span>
+      {% else %}
+        <span class="count">no known CVEs</span>
+      {% endif %}
+    </summary>
+    <div class="body">
+      {% if service.cpes %}
+      <div class="cpe">CPE: {% for cpe in service.cpes %}<code>{{ cpe }}</code>{{ ', ' if not loop.last }}{% endfor %}</div>
+      {% endif %}
+      {% if vulns %}
+      <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>CVE</th><th>CVSS</th><th>Severity</th><th>Description</th><th>Source</th></tr>
+        </thead>
+        <tbody>
+          {% for vuln in vulns %}
+          <tr>
+            <td class="cve"><a href="{{ vuln.url }}" target="_blank" rel="noopener noreferrer">{{ vuln.cve_id }}</a></td>
+            <td class="score">
+              {% if vuln.cvss_score is not none %}{{ '%.1f'|format(vuln.cvss_score) }}{% else %}&ndash;{% endif %}
+              {% if vuln.cvss_version %}<small>v{{ vuln.cvss_version }}</small>{% endif %}
+            </td>
+            <td><span class="badge {{ vuln.severity|lower }}">{{ vuln.severity }}</span></td>
+            <td class="desc">
+              {{ vuln.description or 'No description available - follow the CVE link for details.' }}
+              {% if vuln.msf_modules %}
+              <div class="modules">
+                <span class="badge tooling">KNOWN TOOLING EXISTS</span>
+                Referenced by {{ vuln.msf_modules|length }} public Metasploit
+                module{{ '' if vuln.msf_modules|length == 1 else 's' }}:
+                {% for module in vuln.msf_modules %}<code>{{ module }}</code>{{ ', ' if not loop.last }}{% endfor %}
+              </div>
+              {% endif %}
+            </td>
+            <td class="src">{{ vuln.sources|sort|join(', ') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+      <div class="empty">
+        {% if service.version or service.cpes %}
+          No known CVEs matched this version in the sources queried.
+        {% else %}
+          The version could not be determined, so CVE correlation was not possible for this port.
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </details>
+  {% endfor %}
+{% endmacro %}

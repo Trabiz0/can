@@ -1,0 +1,106 @@
+{# Shared stylesheet, included by report.html.j2 and network_report.html.j2. #}
+  /* Colours are defined once as variables, then redefined for dark mode. */
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1c2330; --muted: #64707f;
+    --border: #dfe3e8; --accent: #1f5fbf; --row: #f8f9fb;
+    --critical: #a4132a; --critical-bg: #fde8eb;
+    --high: #c2410c;     --high-bg: #ffedd9;
+    --medium: #8a6100;   --medium-bg: #fff4c7;
+    --low: #1c7a3d;      --low-bg: #dff5e6;
+    --unknown: #5b6573;  --unknown-bg: #e9ecf0;
+    --tooling: #7b2fa8;  --tooling-bg: #f3e6fa;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161c; --card: #1b212a; --text: #e4e8ee; --muted: #94a0b0;
+      --border: #2d3644; --accent: #7fb0ff; --row: #202733;
+      --critical: #ff8496; --critical-bg: #4a1220;
+      --high: #ffa366;     --high-bg: #47250f;
+      --medium: #f2cc57;   --medium-bg: #3f3209;
+      --low: #6dd391;      --low-bg: #123620;
+      --unknown: #a5afbd;  --unknown-bg: #2a323e;
+      --tooling: #d49cf5;  --tooling-bg: #3a1f4c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 16px 64px; background: var(--bg); color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1040px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 17px; margin: 36px 0 12px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.92em; }
+  .eyebrow { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+  .sub { color: var(--muted); margin: 0; }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+
+  /* Key/value facts under the title */
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 24px; padding: 18px 20px; margin-top: 20px; }
+  .facts dt { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+  .facts dd { margin: 0; overflow-wrap: anywhere; }
+
+  /* Severity summary tiles */
+  .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 16px; }
+  .tile { padding: 14px 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); border-top-width: 4px; }
+  .tile .n { font-size: 28px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .tile .l { font-size: 12px; font-weight: 600; letter-spacing: 0.05em; }
+  .tile.zero .n { color: var(--muted); font-weight: 500; }
+  {% for s in ['critical', 'high', 'medium', 'low', 'unknown'] %}
+  .tile.{{ s }} { border-top-color: var(--{{ s }}); } .tile.{{ s }} .l { color: var(--{{ s }}); }
+  .badge.{{ s }} { color: var(--{{ s }}); background: var(--{{ s }}-bg); }
+  {% endfor %}
+  @media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+
+  .badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; white-space: nowrap; }
+  .badge.tooling { color: var(--tooling); background: var(--tooling-bg); }
+
+  /* One collapsible block per service */
+  details.service { margin-top: 12px; overflow: hidden; }
+  details.service > summary { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 18px; cursor: pointer; list-style: none; }
+  details.service > summary::-webkit-details-marker { display: none; }
+  details.service > summary::before { content: "\25B8"; color: var(--muted); transition: transform .15s; }
+  details.service[open] > summary::before { transform: rotate(90deg); }
+  .port { font-weight: 700; font-size: 16px; min-width: 84px; }
+  .svc { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+  .svc .name { color: var(--muted); }
+  .count { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .body { border-top: 1px solid var(--border); }
+  .cpe { padding: 10px 18px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .empty { padding: 14px 18px; color: var(--muted); }
+
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 8px 12px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--row); }
+  td { padding: 9px 12px; vertical-align: top; border-bottom: 1px solid var(--border); }
+  tr:last-child td { border-bottom: 0; }
+  th:first-child, td:first-child { padding-left: 18px; }
+  td.cve { white-space: nowrap; font-weight: 600; }
+  td.score { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+  td.score small { color: var(--muted); font-weight: 400; }
+  td.desc { min-width: 280px; }
+  td.src { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .modules { margin-top: 6px; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+
+  .notice { padding: 14px 18px; margin-top: 12px; }
+  .notice.warn { border-left: 4px solid var(--medium); }
+  .notice ul { margin: 6px 0 0; padding-left: 20px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
+  footer p { margin: 6px 0; }
+
+  /* Network report: per-host overview table and host sections */
+  table.hosts td, table.hosts th { white-space: nowrap; }
+  table.hosts td.names { white-space: normal; color: var(--muted); overflow-wrap: anywhere; }
+  table.hosts td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  section.host { margin-top: 44px; padding-top: 8px; border-top: 2px solid var(--border); }
+  section.host h2 { font-size: 20px; margin-bottom: 2px; }
+  section.host .meta { color: var(--muted); font-size: 13px; margin: 0 0 4px; overflow-wrap: anywhere; }
+  .toplink { font-size: 13px; font-weight: 400; margin-left: 10px; }
+
+  @media print {
+    body { background: #fff; padding: 0; }
+    details.service { break-inside: avoid; }
+  }

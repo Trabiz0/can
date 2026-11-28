@@ -1,0 +1,134 @@
+{#
+  Combined report for a network (CIDR) scan: an overview of every live host,
+  followed by one section per host with the same full detail as the
+  single-host report. Self-contained and auto-escaped, like report.html.j2.
+#}
+{% import '_macros.j2' as m %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network vulnerability report - {{ net.network }}</title>
+<style>
+{% include '_style.j2' %}
+</style>
+</head>
+<body>
+<main>
+
+  <div class="eyebrow" id="top">Network vulnerability assessment report</div>
+  <h1>{{ net.network }}</h1>
+  <p class="sub">
+    {{ net.live_hosts|length }} host{{ '' if net.live_hosts|length == 1 else 's' }} up
+    of {{ net.total_addresses }} addresses &middot;
+    {{ net.total_open_ports }} open port{{ '' if net.total_open_ports == 1 else 's' }} &middot;
+    {{ net.total_vulnerabilities }} known CVE{{ '' if net.total_vulnerabilities == 1 else 's' }}
+  </p>
+
+  <dl class="card facts">
+    <div><dt>Hosts up / scanned</dt><dd>{{ net.live_hosts|length }} / {{ reports|length }}</dd></div>
+    <div><dt>Scan started</dt><dd>{{ net.started_at.strftime('%Y-%m-%d %H:%M:%S') }}</dd></div>
+    {% if duration is not none %}
+    <div><dt>Duration</dt><dd>{{ duration }} s</dd></div>
+    {% endif %}
+    <div><dt>CVE sources</dt><dd>{{ net.sources_used|join(', ') or 'none' }}</dd></div>
+    <div><dt>Authorised via</dt><dd>{{ net.authorization_method }} (whole range)</dd></div>
+  </dl>
+
+  {% if reports %}
+  {{ m.severity_tiles(counts, severity_order) }}
+  {% endif %}
+
+  {% if net.interrupted or net.failed or net.warnings %}
+  <div class="card notice warn">
+    <strong>Warnings</strong> - parts of this report may be incomplete:
+    <ul>
+      {% if net.interrupted %}
+      <li>The run was interrupted: {{ reports|length }} of {{ net.live_hosts|length }} live hosts were scanned.</li>
+      {% endif %}
+      {% for address, reason in net.failed.items() %}<li>{{ address }}: scan failed - {{ reason }}</li>{% endfor %}
+      {% for warning in net.warnings %}<li>{{ warning }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <h2>Hosts</h2>
+  {% if not reports %}
+  <div class="card notice">
+    {% if net.live_hosts %}
+      No hosts were scanned.
+    {% else %}
+      The discovery sweep found no live hosts in {{ net.network }}. Hosts that ignore
+      discovery probes look identical to unused addresses; running the sweep with root
+      privileges on a local network (ARP discovery) is more reliable.
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="card scroll">
+  <table class="hosts">
+    <thead>
+      <tr><th>Host</th><th>Names</th><th>Open ports</th><th>CVEs</th><th>Critical</th><th>High</th><th>Worst</th></tr>
+    </thead>
+    <tbody>
+      {% for report in reports %}
+      {% set host = report.host %}
+      {% set host_counts = host.severity_counts() %}
+      {# First severity (in critical-to-unknown order) that has any findings.
+         A namespace is needed because plain `set` inside a loop is local to it. #}
+      {% set ns = namespace(worst='') %}
+      {% for name in severity_order %}{% if not ns.worst and host_counts[name] %}{% set ns.worst = name %}{% endif %}{% endfor %}
+      {% set worst = ns.worst %}
+      <tr>
+        <td class="cve"><a class="mono" href="#host-{{ loop.index }}">{{ host.address or host.target }}</a></td>
+        <td class="names">{{ host.hostnames|join(', ') }}</td>
+        <td class="num">{{ host.services|length }}</td>
+        <td class="num">{{ host.total_vulnerabilities }}</td>
+        <td class="num">{{ host_counts['CRITICAL'] }}</td>
+        <td class="num">{{ host_counts['HIGH'] }}</td>
+        <td>{% if worst %}<span class="badge {{ worst|lower }}">{{ worst }}</span>{% else %}&ndash;{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+
+  {# ---- Per-host detail: identical content to a single-host report ---- #}
+  {% for report in reports %}
+  {% set host = report.host %}
+  <section class="host" id="host-{{ loop.index }}">
+    <h2><span class="mono">{{ host.address or host.target }}</span>
+      <a class="toplink" href="#top">&uarr; overview</a></h2>
+    <p class="meta">
+      {% if host.hostnames %}{{ host.hostnames|join(', ') }} &middot; {% endif %}
+      {{ host.services|length }} open port{{ '' if host.services|length == 1 else 's' }} &middot;
+      {{ host.total_vulnerabilities }} CVE{{ '' if host.total_vulnerabilities == 1 else 's' }}
+    </p>
+    {% if report.nmap_command %}<p class="meta">Scan command: <code>{{ report.nmap_command }}</code></p>{% endif %}
+    {% if report.warnings %}
+    <div class="card notice warn">
+      <ul>{% for warning in report.warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {{ m.findings(host.sorted_services()) }}
+  </section>
+  {% endfor %}
+
+  <footer>
+    <p><strong>How to read this report.</strong> Findings come from matching detected version
+      numbers against vulnerability databases. A match means the version is <em>listed as
+      affected</em>; it does not prove the host is exploitable (vendors often backport fixes
+      without changing the version string). An empty list is likewise not proof of safety,
+      and hosts that did not answer the discovery sweep are not in this report at all.
+      Verify each finding before acting on it.</p>
+    {% if net.discovery_command %}
+    <p>Discovery command: <code>{{ net.discovery_command }}</code>{% if net.nmap_version %} (nmap {{ net.nmap_version }}){% endif %}</p>
+    {% endif %}
+    <p>Generated by can {{ tool_version }}. Detection and reporting only - for use
+      solely against systems you are authorised to test.</p>
+  </footer>
+
+</main>
+</body>
+</html>
